@@ -151,6 +151,28 @@
     flex-wrap: wrap;
     gap: 8px;
   }
+  .sources-footer {
+  width: 100%;
+  max-width: 980px;
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.10);
+  text-align: center;
+  font-family: 'Inter', system-ui, sans-serif;
+  font-size: 12px;
+  color: #8B949E;
+  line-height: 1.6;
+}
+.sources-footer a {
+  color: #CBD5E1;
+  text-decoration: none;
+  border-bottom: 1px dotted rgba(203, 213, 225, 0.35);
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+.sources-footer a:hover {
+  color: #FF7A1A;
+  border-bottom-color: #FF7A1A;
+}
 </style>
 </head>
 <body>
@@ -784,5 +806,21 @@
   renderAt(24.8); // Preview on dramatic 25/11 peak before playback
 })();
 </script>
+  <footer class="sources-footer">
+  <span>
+    Fontes:
+    <a href="https://terrabrasilis.dpi.inpe.br/queimadas/bdqueimadas/" target="_blank" rel="noopener noreferrer">
+      INPE / BDQueimadas
+    </a>
+    •
+    <a href="https://dataserver-coids.inpe.br/queimadas/queimadas/focos/csv/mensal/Brasil/" target="_blank" rel="noopener noreferrer">
+      Arquivos CSV Mensais (Brasil)
+    </a>
+    •
+    <a href="https://servicodados.ibge.gov.br/api/v3/malhas/estados/15?formato=application/vnd.geo+json&qualidade=maxima" target="_blank" rel="noopener noreferrer">
+      Malha Cartográfica (IBGE)
+    </a>
+  </span>
+</footer>
 </body>
 </html>
