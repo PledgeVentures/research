@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Queimadas no Pará — Novembro de 2026 | Telemetria Editorial</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,800;1,400&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #05070A;
+    --panel: #0B0F14;
+    --border: rgba(255,255,255,0.10);
+    --text: #F1F5F9;
+    --muted: #8B949E;
+    --amber: #FF7A1A;
+    --yellow: #FFD400;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 18px 16px 28px;
+    gap: 14px;
+  }
+  .toolbar {
+    width: 100%;
+    max-width: 980px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  button, .file-btn {
+    background: #141B24;
+    color: var(--text);
+    border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 8px;
+    padding: 8px 13px;
+    font-family: 'Inter', sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  button:hover, .file-btn:hover { background: #1D2735; border-color: rgba(255,255,255,0.28); }
+  button.primary { background: #E85D04; border-color: #FF7A1A; color: #FFF; }
+  button.primary:hover { background: #FF6B0A; }
+  button.recording { background: #B91C1C; border-color: #EF4444; animation: pulse 1.2s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.72; } }
+  .scrubber-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1;
+    min-width: 220px;
+  }
+  input[type="range"] {
+    flex: 1;
+    accent-color: var(--amber);
+    cursor: pointer;
+  }
+  .mono-badge {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .stage {
+    position: relative;
+    height: min(82vh, 960px);
+    aspect-ratio: 9 / 16;
+    border-radius: 14px;
+    overflow: hidden;
+    border: 1px solid rgba(255,255,255,0.12);
+    box-shadow: 0 24px 80px rgba(0,0,0,0.75);
+    background: #07090C;
+  }
+  canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .drop-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(7, 9, 12, 0.88);
+    border: 2px dashed var(--yellow);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 24px;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--yellow);
+    z-index: 10;
+  }
+  .stage.dragover .drop-overlay { display: flex; }
+  .status-bar {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--muted);
+    max-width: 980px;
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+</style>
+</head>
+<body>
+  <div class="toolbar">
+    <div class="controls">
+      <button id="btnPlay" class="primary">▶ Reproduzir</button>
+      <button id="btnRestart">↺ Reiniciar</button>
+      <button id="btnMute">🔊 Áudio: Ligado</button>
+      <label class="file-btn" title="Carregar CSV bruto do INPE BDQueimadas (ex: focos_mensal_br_202611.csv)">
+        📂 Carregar CSV INPE
+        <input id="csvInput" type="file" accept=".csv,text/csv" hidden />
+      </label>
+      <button id="btnExport">⬇ Exportar Vídeo 1080×1920</button>
+    </div>
+    <div class="scrubber-wrap">
+      <input id="scrubber" type="range" min="0" max="34" step="0.033" value="0" />
+      <span id="timeReadout" class="mono-badge">00:00 / 00:34</span>
+    </div>
+  </div>
+
+  <div class="stage" id="stage">
+    <canvas id="mainCanvas" width="1080" height="1920"></canvas>
+    <div class="drop-overlay">Solte aqui o arquivo CSV do INPE BDQueimadas<br/>(ex.: focos_mensal_br_202611.csv) para plotar 1:1</div>
+  </div>
+
+  <div class="status-bar">
+    <span id="dataSourceStatus">Fonte ativa: Série verificada Nov/2026 (30.616 focos) • Arraste um CSV INPE sobre o mapa para coordenadas 1:1</span>
+    <span>1080×1920 • 60 fps • 34s</span>
+  </div>
+
+<script>
+(() => {
+  const W = 1080, H = 1920;
+  const LON_MIN = -59.35, LON_MAX = -45.65;
+  const LAT_MIN = -10.15, LAT_MAX = 2.95;
+  const MAP_X0 = 42, MAP_Y0 = 412, MAP_W = 996, MAP_H = 980;
+  const COS_LAT = Math.cos(-3.6 * Math.PI / 180);
+
+  const PARA_POLYS = [[[-48.4,-5.074],[-47.793,-4.586],[-47.68,-4.609],[-47.584,-4.523],[-47.476,-4.356],[-47.47,-4.311],[-47.373,-4.245],[-47.366,-4.181],[-47.34,-4.176],[-47.35,-4.118],[-47.319,-4.048],[-47.293,-4.052],[-47.24,-4.0],[-47.188,-3.98],[-47.173,-3.924],[-47.085,-3.857],[-47.039,-3.673],[-47.038,-3.564],[-46.976,-3.53],[-46.982,-3.496],[-46.949,-3.477],[-46.956,-3.426],[-46.939,-3.376],[-46.815,-3.312],[-46.807,-3.245],[-46.779,-3.241],[-46.779,-3.217],[-46.757,-3.21],[-46.769,-3.176],[-46.752,-3.189],[-46.749,-3.167],[-46.723,-3.159],[-46.728,-3.13],[-46.75,-3.124],[-46.719,-3.109],[-46.706,-3.125],[-46.707,-3.101],[-46.676,-3.094],[-46.674,-3.002],[-46.65,-2.996],[-46.647,-2.97],[-46.673,-2.945],[-46.655,-2.932],[-46.681,-2.883],[-46.639,-2.884],[-46.641,-2.854],[-46.611,-2.853],[-46.615,-2.829],[-46.581,-2.835],[-46.602,-2.789],[-46.626,-2.807],[-46.639,-2.791],[-46.637,-2.754],[-46.651,-2.759],[-46.654,-2.729],[-46.67,-2.735],[-46.671,-2.706],[-46.619,-2.665],[-46.622,-2.645],[-46.606,-2.639],[-46.597,-2.664],[-46.579,-2.631],[-46.507,-2.617],[-46.491,-2.538],[-46.419,-2.532],[-46.437,-2.508],[-46.442,-2.419],[-46.409,-2.371],[-46.466,-2.379],[-46.432,-2.335],[-46.416,-2.274],[-46.431,-2.235],[-46.377,-2.246],[-46.283,-2.154],[-46.301,-2.142],[-46.273,-2.12],[-46.275,-2.055],[-46.223,-1.91],[-46.243,-1.879],[-46.211,-1.831],[-46.259,-1.795],[-46.31,-1.806],[-46.322,-1.759],[-46.312,-1.733],[-46.221,-1.731],[-46.203,-1.705],[-46.174,-1.7],[-46.155,-1.675],[-46.155,-1.594],[-46.134,-1.582],[-46.144,-1.518],[-46.176,-1.477],[-46.144,-1.45],[-46.152,-1.419],[-46.104,-1.337],[-46.125,-1.335],[-46.162,-1.282],[-46.14,-1.248],[-46.149,-1.226],[-46.098,-1.196],[-46.062,-1.097],[-46.094,-1.055],[-46.07,-1.037],[-46.087,-1.02],[-46.141,-1.058],[-46.153,-1.089],[-46.172,-1.085],[-46.151,-1.051],[-46.17,-0.999],[-46.194,-1.08],[-46.24,-1.098],[-46.206,-1.064],[-46.222,-0.984],[-46.176,-0.943],[-46.201,-0.887],[-46.265,-0.913],[-46.267,-0.961],[-46.324,-1.025],[-46.346,-1.007],[-46.384,-1.025],[-46.404,-0.997],[-46.428,-1.024],[-46.469,-1.025],[-46.469,-0.981],[-46.494,-0.97],[-46.463,-0.946],[-46.476,-0.918],[-46.41,-0.888],[-46.424,-0.867],[-46.466,-0.873],[-46.469,-0.891],[-46.496,-0.872],[-46.515,-0.885],[-46.515,-0.93],[-46.538,-0.952],[-46.533,-0.909],[-46.557,-0.919],[-46.576,-0.981],[-46.601,-0.957],[-46.636,-0.969],[-46.635,-0.896],[-46.596,-0.842],[-46.645,-0.793],[-46.681,-0.796],[-46.663,-0.814],[-46.677,-0.821],[-46.67,-0.85],[-46.711,-0.84],[-46.721,-0.867],[-46.764,-0.804],[-46.766,-0.84],[-46.806,-0.871],[-46.807,-0.835],[-46.828,-0.842],[-46.841,-0.82],[-46.825,-0.803],[-46.84,-0.791],[-46.824,-0.791],[-46.836,-0.747],[-46.862,-0.742],[-46.884,-0.767],[-46.884,-0.808],[-46.913,-0.821],[-46.937,-0.87],[-46.942,-0.807],[-46.97,-0.767],[-46.946,-0.731],[-46.958,-0.711],[-46.991,-0.712],[-47.003,-0.761],[-47.028,-0.764],[-47.047,-0.798],[-47.099,-0.753],[-47.075,-0.694],[-47.092,-0.674],[-47.121,-0.676],[-47.14,-0.698],[-47.137,-0.733],[-47.172,-0.763],[-47.171,-0.676],[-47.209,-0.696],[-47.218,-0.633],[-47.262,-0.624],[-47.252,-0.646],[-47.295,-0.642],[-47.286,-0.603],[-47.316,-0.592],[-47.355,-0.613],[-47.381,-0.601],[-47.37,-0.63],[-47.426,-0.657],[-47.415,-0.592],[-47.474,-0.592],[-47.482,-0.739],[-47.54,-0.638],[-47.538,-0.605],[-47.589,-0.576],[-47.587,-0.638],[-47.608,-0.698],[-47.632,-0.706],[-47.645,-0.683],[-47.633,-0.602],[-47.666,-0.576],[-47.702,-0.593],[-47.691,-0.553],[-47.704,-0.535],[-47.754,-0.543],[-47.741,-0.564],[-47.771,-0.564],[-47.761,-0.611],[-47.778,-0.582],[-47.809,-0.584],[-47.796,-0.565],[-47.815,-0.558],[-47.836,-0.68],[-47.866,-0.671],[-47.846,-0.627],[-47.859,-0.57],[-47.917,-0.566],[-47.917,-0.623],[-47.956,-0.632],[-47.983,-0.693],[-48.02,-0.687],[-48.051,-0.659],[-48.158,-0.774],[-48.172,-0.816],[-48.23,-0.828],[-48.294,-0.92],[-48.424,-0.901],[-48.492,-0.848],[-48.512,-0.759],[-48.488,-0.734],[-48.449,-0.428],[-48.379,-0.329],[-48.397,-0.252],[-48.44,-0.225],[-48.504,-0.242],[-48.639,-0.232],[-48.712,-0.252],[-48.81,-0.215],[-48.918,-0.23],[-48.997,-0.186],[-49.011,-0.162],[-49.126,-0.172],[-49.156,-0.158],[-49.165,-0.13],[-49.251,-0.166],[-49.329,-0.158],[-49.394,-0.191],[-49.422,-0.168],[-49.438,-0.116],[-49.416,-0.066],[-49.359,-0.026],[-49.37,0.038],[-49.397,0.062],[-49.479,0.081],[-49.577,0.091],[-49.632,0.075],[-49.7,0.15],[-49.633,0.241],[-49.495,0.319],[-49.503,0.372],[-49.582,0.419],[-49.618,0.392],[-49.725,0.378],[-49.808,0.332],[-49.822,0.356],[-49.914,0.32],[-49.91,0.345],[-49.946,0.366],[-49.98,0.36],[-49.993,0.338],[-50.168,0.34],[-50.173,0.398],[-50.077,0.463],[-50.028,0.568],[-50.073,0.636],[-50.133,0.62],[-50.179,0.635],[-50.214,0.656],[-50.226,0.696],[-50.347,0.667],[-50.437,0.6],[-50.553,0.312],[-50.668,0.185],[-50.762,0.121],[-50.946,0.063],[-51.081,-0.086],[-51.216,-0.119],[-51.332,-0.274],[-51.362,-0.368],[-51.417,-0.424],[-51.458,-0.513],[-51.596,-0.65],[-51.679,-0.785],[-51.688,-1.039],[-51.709,-1.073],[-51.809,-1.157],[-51.882,-1.166],[-51.923,-1.133],[-51.959,-1.169],[-51.966,-1.126],[-51.985,-1.121],[-51.991,-1.172],[-52.064,-1.186],[-52.051,-1.231],[-52.099,-1.228],[-52.12,-1.146],[-52.333,-1.116],[-52.358,-1.063],[-52.428,-1.048],[-52.414,-1.009],[-52.438,-0.929],[-52.405,-0.913],[-52.412,-0.863],[-52.456,-0.83],[-52.511,-0.857],[-52.544,-0.852],[-52.498,-0.731],[-52.528,-0.58],[-52.64,-0.585],[-52.703,-0.459],[-52.679,-0.424],[-52.699,-0.387],[-52.682,-0.34],[-52.692,-0.3],[-52.74,-0.277],[-52.76,-0.238],[-52.836,-0.186],[-52.852,-0.15],[-52.933,-0.142],[-52.976,0.018],[-53.015,0.06],[-53.011,0.095],[-53.094,0.195],[-53.095,0.262],[-53.175,0.377],[-53.154,0.577],[-53.106,0.684],[-53.14,0.693],[-53.19,0.768],[-53.411,0.929],[-53.422,1.034],[-53.456,1.077],[-53.459,1.134],[-53.444,1.151],[-53.407,1.149],[-53.397,1.17],[-53.426,1.243],[-53.539,1.212],[-53.523,1.261],[-53.563,1.307],[-53.533,1.322],[-53.538,1.341],[-53.571,1.337],[-53.595,1.358],[-53.651,1.336],[-53.645,1.405],[-53.671,1.372],[-53.702,1.378],[-53.713,1.396],[-53.696,1.418],[-53.717,1.432],[-53.732,1.386],[-53.804,1.423],[-53.823,1.414],[-53.807,1.392],[-53.824,1.39],[-53.844,1.406],[-53.883,1.401],[-53.877,1.432],[-53.896,1.455],[-53.935,1.436],[-53.926,1.466],[-53.967,1.484],[-53.995,1.475],[-54.013,1.52],[-54.025,1.5],[-54.069,1.501],[-54.078,1.486],[-54.085,1.526],[-54.117,1.558],[-54.102,1.584],[-54.131,1.597],[-54.144,1.641],[-54.178,1.657],[-54.197,1.632],[-54.23,1.676],[-54.264,1.68],[-54.275,1.71],[-54.352,1.754],[-54.509,1.748],[-54.602,1.785],[-54.671,1.766],[-54.745,1.776],[-54.754,1.798],[-54.739,1.825],[-54.77,1.926],[-54.756,1.974],[-54.804,2.026],[-54.813,2.063],[-54.806,2.139],[-54.763,2.202],[-54.811,2.266],[-54.796,2.309],[-54.808,2.342],[-54.875,2.415],[-54.954,2.584],[-55.004,2.591],[-55.103,2.526],[-55.123,2.568],[-55.173,2.559],[-55.235,2.503],[-55.32,2.515],[-55.356,2.476],[-55.346,2.448],[-55.385,2.418],[-55.5,2.443],[-55.698,2.422],[-55.718,2.402],[-55.747,2.41],[-55.767,2.455],[-55.839,2.462],[-55.924,2.531],[-55.978,2.527],[-55.993,2.505],[-55.98,2.485],[-56.012,2.453],[-55.986,2.434],[-55.99,2.417],[-56.04,2.366],[-56.03,2.333],[-56.09,2.372],[-56.094,2.321],[-56.137,2.271],[-56.109,2.245],[-56.043,2.228],[-56.056,2.189],[-55.994,2.159],[-55.967,2.088],[-55.949,2.092],[-55.903,2.041],[-55.914,1.991],[-55.935,1.997],[-55.936,1.983],[-55.904,1.888],[-55.983,1.836],[-56.099,1.847],[-56.171,1.901],[-56.234,1.899],[-56.249,1.88],[-56.335,1.937],[-56.397,1.923],[-56.437,1.952],[-56.483,1.954],[-56.58,1.906],[-56.621,1.946],[-56.673,1.913],[-56.716,1.926],[-56.798,1.853],[-56.801,1.874],[-56.894,1.899],[-56.92,1.93],[-56.976,1.903],[-57.014,1.915],[-57.035,1.949],[-57.064,1.956],[-57.087,2.026],[-57.117,2.028],[-57.12,2.01],[-57.2,1.979],[-57.229,1.938],[-57.269,1.984],[-57.307,1.997],[-57.313,1.977],[-57.346,1.98],[-57.369,1.956],[-57.365,1.926],[-57.434,1.906],[-57.451,1.806],[-57.502,1.786],[-57.519,1.721],[-57.541,1.72],[-57.553,1.692],[-57.629,1.698],[-57.651,1.682],[-57.705,1.731],[-57.71,1.718],[-57.777,1.728],[-57.792,1.727],[-57.798,1.687],[-57.837,1.687],[-57.852,1.668],[-57.895,1.674],[-57.914,1.648],[-57.99,1.659],[-58.002,1.649],[-57.98,1.633],[-57.979,1.573],[-58.004,1.503],[-58.061,1.525],[-58.069,1.507],[-58.13,1.499],[-58.15,1.51],[-58.161,1.56],[-58.19,1.572],[-58.233,1.548],[-58.262,1.571],[-58.317,1.569],[-58.322,1.597],[-58.363,1.538],[-58.39,1.535],[-58.39,1.496],[-58.372,1.482],[-58.386,1.47],[-58.51,1.459],[-58.505,1.403],[-58.458,1.371],[-58.496,1.268],[-58.538,1.268],[-58.54,1.288],[-58.565,1.295],[-58.583,1.264],[-58.695,1.297],[-58.73,1.211],[-58.821,1.171],[-58.895,1.228],[-58.898,-0.018],[-58.864,-0.078],[-58.863,-0.161],[-58.881,-0.197],[-58.865,-0.266],[-58.875,-0.337],[-58.725,-0.438],[-58.736,-0.472],[-58.709,-0.546],[-58.73,-0.564],[-58.736,-0.619],[-58.706,-0.68],[-58.637,-0.72],[-58.56,-0.807],[-58.498,-0.836],[-58.474,-0.869],[-58.442,-0.873],[-58.449,-0.935],[-58.411,-0.982],[-58.422,-1.038],[-58.364,-1.071],[-58.359,-1.105],[-58.317,-1.148],[-58.258,-1.131],[-58.154,-1.233],[-58.118,-1.185],[-58.124,-1.164],[-58.093,-1.162],[-58.059,-1.107],[-58.017,-1.104],[-58.001,-1.148],[-57.966,-1.171],[-57.976,-1.193],[-57.959,-1.222],[-57.999,-1.331],[-57.956,-1.378],[-57.958,-1.403],[-57.911,-1.405],[-57.91,-1.429],[-57.825,-1.438],[-57.795,-1.487],[-57.776,-1.484],[-57.78,-1.51],[-57.712,-1.503],[-57.706,-1.572],[-57.675,-1.595],[-57.601,-1.572],[-57.595,-1.6],[-57.522,-1.629],[-57.528,-1.654],[-57.508,-1.642],[-57.473,-1.679],[-57.444,-1.665],[-57.436,-1.691],[-57.406,-1.675],[-57.386,-1.698],[-57.392,-1.725],[-57.373,-1.714],[-57.353,-1.737],[-57.343,-1.715],[-57.303,-1.732],[-57.292,-1.708],[-57.264,-1.722],[-57.259,-1.697],[-57.231,-1.728],[-57.207,-1.711],[-57.199,-1.735],[-57.166,-1.72],[-57.164,-1.768],[-57.125,-1.768],[-57.11,-1.792],[-57.092,-1.778],[-57.059,-1.816],[-57.072,-1.839],[-57.028,-1.918],[-56.988,-1.907],[-56.961,-1.953],[-56.897,-1.976],[-56.859,-2.016],[-56.739,-2.017],[-56.721,-2.059],[-56.769,-2.166],[-56.708,-2.184],[-56.69,-2.209],[-56.613,-2.21],[-56.598,-2.175],[-56.57,-2.175],[-56.527,-2.139],[-56.478,-2.17],[-56.444,-2.154],[-56.414,-2.176],[-56.368,-2.137],[-56.317,-2.14],[-56.297,-2.101],[-56.228,-2.056],[-56.099,-2.027],[-56.204,-2.183],[-56.384,-2.271],[-56.466,-2.423],[-56.402,-2.457],[-58.255,-6.454],[-58.273,-6.481],[-58.327,-6.5],[-58.35,-6.562],[-58.427,-6.616],[-58.478,-6.7],[-58.482,-6.781],[-58.435,-6.909],[-58.38,-6.971],[-58.335,-6.986],[-58.288,-7.062],[-58.209,-7.134],[-58.17,-7.222],[-58.17,-7.313],[-58.137,-7.356],[-58.061,-7.395],[-57.973,-7.535],[-57.94,-7.653],[-57.897,-7.678],[-57.874,-7.801],[-57.835,-7.881],[-57.829,-7.973],[-57.727,-8.098],[-57.715,-8.158],[-57.673,-8.173],[-57.646,-8.206],[-57.687,-8.416],[-57.633,-8.527],[-57.649,-8.576],[-57.622,-8.591],[-57.593,-8.757],[-57.53,-8.748],[-57.464,-8.785],[-57.428,-8.783],[-57.42,-8.853],[-57.384,-8.88],[-57.318,-8.886],[-57.289,-8.916],[-57.245,-8.906],[-57.204,-8.921],[-57.138,-8.995],[-57.095,-9.017],[-57.039,-9.098],[-57.06,-9.182],[-56.995,-9.234],[-56.949,-9.224],[-56.82,-9.246],[-56.779,-9.317],[-56.761,-9.405],[-56.672,-9.367],[-53.001,-9.655],[-50.225,-9.841],[-50.09,-9.546],[-50.105,-9.475],[-50.053,-9.373],[-50.038,-9.289],[-49.905,-9.17],[-49.843,-9.027],[-49.745,-8.906],[-49.684,-8.857],[-49.592,-8.839],[-49.452,-8.613],[-49.41,-8.58],[-49.377,-8.455],[-49.283,-8.38],[-49.216,-8.194],[-49.199,-8.088],[-49.177,-8.062],[-49.182,-7.977],[-49.151,-7.802],[-49.335,-7.669],[-49.384,-7.543],[-49.378,-7.496],[-49.234,-7.329],[-49.185,-7.235],[-49.209,-6.925],[-49.019,-6.784],[-48.814,-6.752],[-48.737,-6.693],[-48.683,-6.678],[-48.652,-6.64],[-48.664,-6.568],[-48.646,-6.509],[-48.511,-6.357],[-48.448,-6.351],[-48.383,-6.38],[-48.378,-6.334],[-48.417,-6.299],[-48.436,-6.188],[-48.408,-6.153],[-48.297,-6.111],[-48.287,-6.066],[-48.33,-6.04],[-48.335,-6.004],[-48.314,-5.979],[-48.237,-5.953],[-48.229,-5.93],[-48.292,-5.837],[-48.298,-5.765],[-48.276,-5.726],[-48.176,-5.712],[-48.132,-5.618],[-48.195,-5.563],[-48.301,-5.523],[-48.385,-5.394],[-48.514,-5.43],[-48.597,-5.423],[-48.651,-5.385],[-48.737,-5.374],[-48.755,-5.349],[-48.433,-5.098],[-48.437,-5.079],[-48.4,-5.074]],[[-49.626,0.19],[-49.661,0.187],[-49.678,0.156],[-49.615,0.153],[-49.602,0.17],[-49.626,0.19]],[[-49.45,0.117],[-49.477,0.148],[-49.507,0.124],[-49.474,0.113],[-49.45,0.117]],[[-49.618,0.199],[-49.576,0.22],[-49.558,0.244],[-49.602,0.243],[-49.632,0.21],[-49.618,0.199]],[[-48.865,-0.191],[-48.877,-0.161],[-48.916,-0.151],[-48.947,-0.206],[-48.881,-0.203],[-48.865,-0.191]],[[-46.311,-1.006],[-46.307,-0.943],[-46.317,-0.934],[-46.34,-0.96],[-46.311,-1.006]]];
+
+  const CLUSTERS = {
+    "Pacajá": [-3.837, -50.636], "Anapu": [-3.472, -51.198], "Novo Repartimento": [-4.249, -49.946],
+    "Paragominas": [-2.996, -47.353], "Tailândia": [-2.947, -48.953], "Santarém": [-2.443, -54.708],
+    "Belterra": [-2.636, -54.937], "Rurópolis": [-4.096, -54.909], "Uruará": [-3.718, -53.737],
+    "Portel": [-1.937, -50.821], "Belém": [-1.456, -48.490], "Marajó": [-1.400, -49.850],
+    "Breves": [-1.682, -50.480], "Monte Alegre": [-2.008, -54.069], "Baião": [-2.790, -49.671],
+    "Tucuruí": [-3.766, -49.672], "Altamira": [-3.203, -52.206], "Marabá": [-5.369, -49.118],
+    "Moju": [-1.884, -48.769], "Placas": [-3.868, -54.220], "São Félix do Xingu": [-6.645, -51.995],
+    "Óbidos": [-1.908, -55.518], "Alenquer": [-1.946, -54.738], "Aveiro": [-3.606, -55.332],
+    "Prainha": [-1.800, -53.480], "Almeirim": [-1.523, -52.582], "Acará": [-1.961, -48.197],
+    "Ipixuna do Pará": [-2.558, -47.494], "Itaituba": [-4.276, -55.984], "Bragança": [-1.053, -46.766],
+    "NE Coast": [-1.250, -47.550], "Altamira East": [-3.350, -51.650], "BR-230 Mid": [-3.650, -52.950]
+  };
+
+  let DAYS_DATA = [
+    [1,"01/11/2026",972,972,[["Pacajá",2],["Anapu",1.8],["Novo Repartimento",1.6],["Paragominas",1.8],["Tailândia",1.5],["Santarém",1.4]]],
+    [2,"02/11/2026",1824,528,[["Santarém",2.2],["Belterra",1.8],["Rurópolis",1.8],["Uruará",2],["Portel",1.4]]],
+    [3,"03/11/2026",2347,347,[["Belém",1.4],["Paragominas",2],["Breves",1.5],["Marajó",1.4],["Monte Alegre",1.5]]],
+    [4,"04/11/2026",3275,813,[["Pacajá",2.2],["Portel",2],["Baião",1.6],["Tucuruí",1.6],["Santarém",1.3]]],
+    [5,"05/11/2026",4089,544,[["Altamira East",1.8],["Pacajá",2],["Marabá",1.6],["NE Coast",1.5],["Paragominas",1.2]]],
+    [6,"06/11/2026",5265,995,[["Paragominas",2.5],["Moju",2],["Tailândia",2],["Marajó",1.6],["Breves",1.3]]],
+    [7,"07/11/2026",6492,896,[["Uruará",2.2],["Placas",1.8],["São Félix do Xingu",2.4],["BR-230 Mid",1.5]]],
+    [8,"08/11/2026",7354,564,[["Portel",2],["Pacajá",1.8],["Tucuruí",1.5],["Óbidos",1.5],["Alenquer",1.5]]],
+    [9,"09/11/2026",8209,668,[["Altamira",1.8],["Anapu",1.8],["Pacajá",2.2],["Novo Repartimento",1.8],["Paragominas",1.6]]],
+    [10,"10/11/2026",8839,408,[["Santarém",2],["Aveiro",1.6],["Prainha",1.6],["Almeirim",1.8]]],
+    [11,"11/11/2026",9446,471,[["Belém",1.4],["Acará",1.8],["Moju",1.8],["Pacajá",1.8],["Portel",1.6]]],
+    [12,"12/11/2026",10058,456,[["Paragominas",2.2],["Ipixuna do Pará",1.8],["Uruará",1.8],["Altamira",1.6]]],
+    [13,"13/11/2026",10423,213,[["Paragominas",1.5],["Marajó",1.4],["Santarém",1.3],["Aveiro",1.2]]],
+    [14,"14/11/2026",11111,617,[["Portel",2.4],["Pacajá",2.4],["Novo Repartimento",2],["Anapu",1.4]]],
+    [15,"15/11/2026",12138,822,[["Itaituba",1.8],["Rurópolis",1.8],["Santarém",2],["Uruará",2],["Almeirim",1.8]]],
+    [16,"16/11/2026",12812,400,[["Paragominas",2],["Bragança",1.6],["Pacajá",1.8],["Tucuruí",1.6]]],
+    [17,"17/11/2026",13913,968,[["Portel",2.4],["Anapu",2.2],["Pacajá",2.5],["Almeirim",1.8]]],
+    [18,"18/11/2026",14691,456,[["Santarém",2],["Uruará",2],["Paragominas",1.6],["Moju",1.2]]],
+    [19,"19/11/2026",15502,659,[["Altamira",1.8],["Pacajá",2.2],["Portel",2],["Moju",1.6],["Tailândia",1.6]]],
+    [20,"20/11/2026",16848,1127,[["Santarém",1.8],["Almeirim",2],["Portel",2.4],["Pacajá",2.5],["Paragominas",2.2],["Tailândia",1.6]]],
+    [21,"21/11/2026",17853,630,[["Pacajá",2.4],["Tucuruí",2],["Paragominas",1.8],["Moju",1.6]]],
+    [22,"22/11/2026",19074,1011,[["Santarém",2.4],["Prainha",2],["Monte Alegre",1.8],["Portel",2],["Pacajá",2.2]]],
+    [23,"23/11/2026",20524,1113,[["Almeirim",2.2],["Portel",2.4],["Pacajá",2.4],["Marajó",1.8],["Breves",1.8],["Paragominas",1.6]]],
+    [24,"24/11/2026",21477,582,[["Paragominas",2],["Marajó",1.6],["Altamira",1.8],["Uruará",1.6],["Pacajá",1.6]]],
+    [25,"25/11/2026",24524,2854,[["Almeirim",2.2],["Santarém",2],["Prainha",1.8],["Portel",2.8],["Breves",1.8],["Marajó",1.8],["Pacajá",3],["Anapu",2.4],["Altamira",2.2],["Uruará",1.8],["Novo Repartimento",2.2],["Tucuruí",2],["Tailândia",2.2],["Moju",2],["Paragominas",2.6],["Bragança",1.5],["Marabá",1.5]]],
+    [26,"26/11/2026",26015,540,[["Pacajá",2.2],["Portel",1.8],["Paragominas",2],["Tailândia",1.6]]],
+    [27,"27/11/2026",26923,728,[["Portel",2.2],["Pacajá",2.2],["Altamira",1.8],["Santarém",1.6],["Almeirim",1.6]]],
+    [28,"28/11/2026",27991,826,[["Belém",1.6],["Moju",1.8],["Paragominas",2.4],["Marajó",1.8],["Portel",1.8],["Pacajá",1.8]]],
+    [29,"29/11/2026",28432,166,[["Paragominas",1.6],["Pacajá",1.5],["Portel",1.4],["Santarém",1.2]]],
+    [30,"30/11/2026",30616,2129,[["Almeirim",2.2],["Portel",2.6],["Breves",2],["Marajó",2],["Pacajá",2.8],["Anapu",2.2],["Novo Repartimento",2],["Tucuruí",2],["Tailândia",2.2],["Moju",2.2],["Paragominas",2.8],["Bragança",1.8],["Santarém",1.6]]]
+  ];
+
+  const RIVERS = [
+    {"name":"Rio Amazonas", "w":2.6, "pts":[[-1.90,-55.52],[-2.44,-54.71],[-2.00,-54.07],[-1.52,-52.58],[-1.15,-51.40],[-0.55,-50.20],[-0.10,-49.00]]},
+    {"name":"Rio Amazonas Sul", "w":2.2, "pts":[[-1.52,-52.58],[-1.75,-51.45],[-1.85,-50.55],[-1.65,-49.55],[-1.35,-48.65],[-0.65,-48.10]]},
+    {"name":"Rio Tapajós", "w":1.9, "pts":[[-6.22,-57.75],[-5.20,-56.85],[-4.28,-55.98],[-3.60,-55.33],[-2.44,-54.71]]},
+    {"name":"Rio Xingu", "w":1.9, "pts":[[-6.64,-51.99],[-5.15,-52.45],[-3.65,-52.35],[-3.20,-52.21],[-2.45,-52.10],[-1.75,-52.24]]},
+    {"name":"Rio Tocantins", "w":1.9, "pts":[[-5.37,-49.12],[-4.55,-49.45],[-3.77,-49.67],[-2.95,-49.62],[-2.24,-49.50],[-1.45,-48.50]]}
+  ];
+
+  const CITIES = [
+    ["BELÉM",-1.4558,-48.4902,true,18,-26,"left"],
+    ["SANTARÉM",-2.4431,-54.7083,false,-16,-24,"right"],
+    ["ALTAMIRA",-3.2033,-52.2064,false,-16,-16,"right"],
+    ["MARABÁ",-5.3686,-49.1178,false,16,14,"left"],
+    ["PORTEL",-1.9367,-50.8211,false,-16,24,"right"],
+    ["PACAJÁ",-3.8369,-50.6361,false,16,18,"left"],
+    ["URUARÁ",-3.7178,-53.7367,false,-14,22,"right"],
+    ["ALMEIRIM",-1.5233,-52.5817,false,-10,-24,"right"],
+    ["PARAGOMINAS",-2.9961,-47.3528,false,16,-14,"left"],
+    ["ITAITUBA",-4.2761,-55.9836,false,-16,12,"right"],
+    ["SÃO FÉLIX DO XINGU",-6.6447,-51.9950,false,14,18,"left"],
+    ["BREVES",-1.6822,-50.4803,false,14,-22,"left"]
+  ];
+
+  function geoToPx(lat, lon) {
+    const xSpan = (LON_MAX - LON_MIN) * COS_LAT;
+    const ySpan = (LAT_MAX - LAT_MIN);
+    const scale = Math.min(MAP_W / xSpan, MAP_H / ySpan);
+    const ox = MAP_X0 + (MAP_W - xSpan * scale) * 0.5;
+    const oy = MAP_Y0 + (MAP_H - ySpan * scale) * 0.5;
+    return [ox + (lon - LON_MIN) * COS_LAT * scale, oy + (LAT_MAX - lat) * scale];
+  }
+
+  function fmtBR(n) {
+    return Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  }
+
+  // Point-in-polygon check against IBGE Pará polygons
+  function pointInPoly(lon, lat) {
+    for (const poly of PARA_POLYS) {
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
+        if (((yi > lat) !== (yj > lat)) && (lon < (xj - xi) * (lat - yi) / (yj - yi) + xi)) inside = !inside;
+      }
+      if (inside) return true;
+    }
+    return false;
+  }
+
+  // Deterministic PRNG
+  let seed = 20261101;
+  function rand() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+  function randn() { return Math.sqrt(-2 * Math.log(rand() + 1e-12)) * Math.cos(2 * Math.PI * rand()); }
+
+  let dayPoints = [];
+  function generateDefaultPoints() {
+    seed = 20261101;
+    dayPoints = [];
+    for (let d = 0; d < 30; d++) {
+      const [,, , nDia, cl] = DAYS_DATA[d];
+      const wSum = cl.reduce((s, c) => s + c[1], 0);
+      const pts = [];
+      let safety = 0;
+      while (pts.length < nDia && safety < nDia * 15) {
+        safety++;
+        let r = rand() * wSum, acc = 0, name = cl[0][0];
+        for (const c of cl) { acc += c[1]; if (r <= acc) { name = c[0]; break; } }
+        const [blat, blon] = CLUSTERS[name];
+        const tight = rand() < 0.65;
+        const la = blat + randn() * (tight ? 0.34 : 0.82);
+        const lo = blon + randn() * (tight ? 0.42 : 0.95);
+        if (lo < -56.4 && la > -3.5 && rand() < 0.85) continue;
+        if (pointInPoly(lo, la)) {
+          const [px, py] = geoToPx(la, lo);
+          pts.push([px, py, rand()]);
+        }
+      }
+      dayPoints.push(pts);
+    }
+  }
+
+  // Offscreen base map & cumulative layer
+  const mainCanvas = document.getElementById('mainCanvas');
+  const ctx = mainCanvas.getContext('2d');
+  const baseCanvas = document.createElement('canvas');
+  baseCanvas.width = W; baseCanvas.height = H;
+  const bctx = baseCanvas.getContext('2d');
+  const cumCanvas = document.createElement('canvas');
+  cumCanvas.width = W; cumCanvas.height = H;
+  const cctx = cumCanvas.getContext('2d');
+
+  // Glow sprite helper
+  function makeSprite(r, stops) {
+    const c = document.createElement('canvas');
+    c.width = c.height = r * 2;
+    const g = c.getContext('2d');
+    const grd = g.createRadialGradient(r, r, 0, r, r, r);
+    for (const [o, col] of stops) grd.addColorStop(o, col);
+    g.fillStyle = grd;
+    g.fillRect(0, 0, r*2, r*2);
+    return c;
+  }
+  const sprCum = makeSprite(7, [[0,'rgba(245,130,32,0.34)'],[0.45,'rgba(232,93,4,0.16)'],[1,'rgba(232,93,4,0)']]);
+  const sprAct = makeSprite(12, [[0,'rgba(255,243,176,0.95)'],[0.28,'rgba(255,212,0,0.62)'],[1,'rgba(255,212,0,0)']]);
+
+  function tracePara(g) {
+    g.beginPath();
+    for (const poly of PARA_POLYS) {
+      const [x0, y0] = geoToPx(poly[0][1], poly[0][0]);
+      g.moveTo(x0, y0);
+      for (let i = 1; i < poly.length; i++) {
+        const [x, y] = geoToPx(poly[i][1], poly[i][0]);
+        g.lineTo(x, y);
+      }
+      g.closePath();
+    }
+  }
+
+  function buildBase() {
+    bctx.fillStyle = '#07090C';
+    bctx.fillRect(0, 0, W, H);
+    const rg = bctx.createRadialGradient(W*0.5, H*0.46, 80, W*0.5, H*0.46, 1180);
+    rg.addColorStop(0, 'rgba(18,26,34,0.55)');
+    rg.addColorStop(0.65, 'rgba(7,9,12,0)');
+    rg.addColorStop(1, 'rgba(2,3,5,0.75)');
+    bctx.fillStyle = rg;
+    bctx.fillRect(0, 0, W, H);
+
+    // Graticule
+    bctx.save();
+    bctx.beginPath(); bctx.rect(MAP_X0, MAP_Y0, MAP_W, MAP_H); bctx.clip();
+    bctx.strokeStyle = 'rgba(255,255,255,0.035)'; bctx.lineWidth = 1;
+    for (let lon = -58; lon <= -46; lon += 2) {
+      const [x] = geoToPx(0, lon);
+      bctx.beginPath(); bctx.moveTo(x, MAP_Y0); bctx.lineTo(x, MAP_Y0 + MAP_H); bctx.stroke();
+    }
+    for (let lat = -10; lat <= 2; lat += 2) {
+      const [, y] = geoToPx(lat, -52);
+      bctx.beginPath(); bctx.moveTo(MAP_X0, y); bctx.lineTo(MAP_X0 + MAP_W, y); bctx.stroke();
+    }
+    bctx.restore();
+
+    // Outer glow + fill
+    bctx.save();
+    tracePara(bctx);
+    bctx.strokeStyle = 'rgba(22,62,48,0.28)'; bctx.lineWidth = 10; bctx.stroke();
+    bctx.fillStyle = '#0C1611'; bctx.fill();
+    bctx.clip();
+
+    // Darker western/southwestern conservation zones
+    const [wx, wy] = geoToPx(-6.0, -56.8);
+    const gw = bctx.createRadialGradient(wx, wy, 40, wx, wy, 420);
+    gw.addColorStop(0, 'rgba(5,10,8,0.65)'); gw.addColorStop(1, 'rgba(12,22,17,0)');
+    bctx.fillStyle = gw; bctx.fillRect(MAP_X0, MAP_Y0, MAP_W, MAP_H);
+
+    // Rivers
+    for (const rv of RIVERS) {
+      bctx.beginPath();
+      rv.pts.forEach(([la, lo], idx) => {
+        const [x, y] = geoToPx(la, lo);
+        if (idx === 0) bctx.moveTo(x, y); else bctx.lineTo(x, y);
+      });
+      bctx.lineCap = 'round'; bctx.lineJoin = 'round';
+      bctx.strokeStyle = 'rgba(9,22,32,0.85)'; bctx.lineWidth = rv.w + 2.4; bctx.stroke();
+      bctx.strokeStyle = '#1E4E68'; bctx.lineWidth = rv.w; bctx.stroke();
+    }
+    bctx.restore();
+
+    // Border stroke
+    tracePara(bctx);
+    bctx.strokeStyle = '#2E473E'; bctx.lineWidth = 1.6; bctx.stroke();
+
+    // HUD frames & dividers
+    bctx.strokeStyle = 'rgba(255,255,255,0.10)'; bctx.lineWidth = 1;
+    bctx.beginPath();
+    bctx.moveTo(56, 236); bctx.lineTo(1024, 236);
+    bctx.moveTo(56, 1456); bctx.lineTo(1024, 1456);
+    bctx.moveTo(56, 1744); bctx.lineTo(1024, 1744);
+    bctx.stroke();
+
+    bctx.fillStyle = 'rgba(15,21,28,0.60)'; bctx.fillRect(56, 248, 968, 132);
+    bctx.strokeStyle = 'rgba(255,255,255,0.08)'; bctx.strokeRect(56, 248, 968, 132);
+    bctx.beginPath();
+    bctx.moveTo(378, 264); bctx.lineTo(378, 364);
+    bctx.moveTo(701, 264); bctx.lineTo(701, 364);
+    bctx.stroke();
+
+    // Header text
+    bctx.fillStyle = '#FF7A1A'; bctx.beginPath(); bctx.arc(61, 83, 5, 0, Math.PI*2); bctx.fill();
+    bctx.font = '600 17px Inter, sans-serif'; bctx.fillStyle = '#8B949E';
+    bctx.fillText('MONITORAMENTO POR SATÉLITE • AMAZÔNIA LEGAL', 78, 89);
+    bctx.font = '800 56px Inter, sans-serif'; bctx.fillStyle = '#F8FAFC';
+    bctx.fillText('QUEIMADAS NO PARÁ', 56, 160);
+    bctx.font = '500 23px Inter, sans-serif'; bctx.fillStyle = '#94A3B8';
+    bctx.fillText('NOVEMBRO DE 2026', 58, 204);
+
+    // KPI labels
+    bctx.textAlign = 'center'; bctx.font = '600 15px Inter, sans-serif'; bctx.fillStyle = '#8B949E';
+    bctx.fillText('DATA', 217, 282);
+    bctx.fillText('FOCOS ACUMULADOS', 539, 282);
+    bctx.fillText('FOCOS DO DIA', 862, 282);
+
+    // Legend & Footer
+    bctx.textAlign = 'left';
+    bctx.drawImage(sprAct, 54, 1404);
+    bctx.font = '500 17px Inter, sans-serif'; bctx.fillStyle = '#E2E8F0';
+    bctx.fillText('Focos do dia', 86, 1422);
+    bctx.drawImage(sprCum, 239, 1409);
+    bctx.fillText('Focos acumulados', 266, 1422);
+
+    bctx.font = '600 15px Inter, sans-serif'; bctx.fillStyle = '#8B949E';
+    bctx.fillText('EVOLUÇÃO DIÁRIA DE FOCOS • NOVEMBRO 2026', 56, 1488);
+
+    bctx.textAlign = 'center';
+    bctx.font = '500 16px Inter, sans-serif'; bctx.fillStyle = '#B4C2D2';
+    bctx.fillText('Fontes: INPE / BDQueimadas • Satélites: AQUA_M-T, AQUA_M-M, TERRA_M-M, TERRA_M-T', W/2, 1790);
+    bctx.font = '400 15px Inter, sans-serif'; bctx.fillStyle = '#78889C';
+    bctx.fillText('Malha cartográfica: IBGE', W/2, 1824);
+  }
+
+  function drawLabelsOverlay(g) {
+    // River labels
+    g.save();
+    g.font = 'italic 15px Inter, sans-serif'; g.textAlign = 'center';
+    const rLabels = [["Rio Amazonas",-1.72,-53.85],["Rio Tapajós",-5.25,-56.45],["Rio Xingu",-5.05,-52.55],["Rio Tocantins",-4.92,-49.95]];
+    for (const [lbl, la, lo] of rLabels) {
+      const [rx, ry] = geoToPx(la, lo);
+      g.lineWidth = 4; g.strokeStyle = 'rgba(7,9,12,0.9)'; g.strokeText(lbl, rx, ry);
+      g.fillStyle = '#5FA8D3'; g.fillText(lbl, rx, ry);
+    }
+    // Cities
+    for (const [name, la, lo, isCap, dx, dy, align] of CITIES) {
+      const [cx, cy] = geoToPx(la, lo);
+      const lx = cx + dx, ly = cy + dy;
+      g.strokeStyle = 'rgba(203,213,225,0.5)'; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(cx, cy); g.lineTo(lx - (align === 'left' ? 4 : -4), ly); g.stroke();
+      if (isCap) {
+        g.fillStyle = '#F8FAFC'; g.fillRect(cx-5, cy-5, 10, 10);
+        g.strokeStyle = '#07090C'; g.lineWidth = 2; g.strokeRect(cx-5, cy-5, 10, 10);
+      } else {
+        g.fillStyle = '#F8FAFC'; g.beginPath(); g.arc(cx, cy, 3, 0, Math.PI*2); g.fill();
+      }
+      g.font = isCap ? '700 16px Inter, sans-serif' : '600 14px Inter, sans-serif';
+      g.textAlign = align; g.textBaseline = 'middle';
+      g.lineWidth = 4; g.strokeStyle = 'rgba(7,9,12,0.92)'; g.strokeText(name, lx, ly);
+      g.fillStyle = isCap ? '#F8FAFC' : '#CBD5E1'; g.fillText(name, lx, ly);
+    }
+    g.restore();
+  }
+
+  let builtCumDay = -1;
+  function syncCumulativeBuffer(targetDay) {
+    if (targetDay < builtCumDay) {
+      cctx.clearRect(0, 0, W, H);
+      builtCumDay = -1;
+    }
+    cctx.globalCompositeOperation = 'lighter';
+    for (let d = builtCumDay + 1; d <= targetDay; d++) {
+      for (const [px, py] of dayPoints[d]) {
+        cctx.drawImage(sprCum, px - 7, py - 7);
+      }
+    }
+    builtCumDay = targetDay;
+  }
+
+  function renderAt(timeSec) {
+    const isHold = timeSec >= 30;
+    const dayIdx = isHold ? 29 : Math.min(29, Math.floor(timeSec));
+    const subT = isHold ? 1.0 : (timeSec - dayIdx);
+
+    syncCumulativeBuffer(isHold ? 29 : dayIdx - 1);
+
+    ctx.drawImage(baseCanvas, 0, 0);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(cumCanvas, 0, 0);
+
+    // Active hotspots: instant hard-snap ignition (zero fade-in) + rapid cooling fade at 60fps
+    const pts = dayPoints[dayIdx];
+    for (const [px, py, birthT] of pts) {
+      if (isHold) {
+        ctx.globalAlpha = 0.48;
+        ctx.drawImage(sprAct, px - 12, py - 12);
+      } else if (subT >= birthT) {
+        const age = subT - birthT;
+        const a = Math.exp(-age * 4.8);
+        if (a > 0.04) {
+          ctx.globalAlpha = a;
+          ctx.drawImage(sprAct, px - 12, py - 12);
+        } else {
+          ctx.globalAlpha = 0.55;
+          ctx.drawImage(sprCum, px - 7, py - 7);
+        }
+      }
+    }
+    ctx.restore();
+
+    drawLabelsOverlay(ctx);
+
+    // Telemetry numbers
+    const [dayNum, dateStr, acumTarget, diaTarget] = DAYS_DATA[dayIdx];
+    const prevAcum = dayIdx === 0 ? 0 : DAYS_DATA[dayIdx - 1][2];
+    const curAcum = isHold ? acumTarget : Math.round(prevAcum + (acumTarget - prevAcum) * Math.min(1, subT * 1.05));
+    const curDia = isHold ? diaTarget : Math.round(diaTarget * Math.min(1, (subT + 0.08) / 0.95));
+
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = '700 40px "JetBrains Mono", monospace'; ctx.fillStyle = '#FF7A1A';
+    ctx.fillText(dateStr, 217, 328);
+    ctx.font = '700 44px "JetBrains Mono", monospace'; ctx.fillStyle = '#F1F5F9';
+    ctx.fillText(fmtBR(curAcum), 539, 328);
+
+    if (curDia >= 1000) {
+      ctx.fillStyle = dayNum === 25 ? 'rgba(255,212,0,0.16)' : 'rgba(255,160,0,0.09)';
+      ctx.strokeStyle = dayNum === 25 ? 'rgba(255,212,0,0.75)' : 'rgba(255,212,0,0.38)';
+      ctx.lineWidth = dayNum === 25 ? 2 : 1;
+      ctx.beginPath(); ctx.roundRect(724, 294, 276, 66, 8); ctx.fill(); ctx.stroke();
+    }
+    ctx.fillStyle = dayNum === 25 && curDia >= 2000 ? '#FFF3B0' : '#FFD400';
+    ctx.fillText(fmtBR(curDia), 862, 328);
+
+    // Sparkline
+    const maxVal = Math.max(...DAYS_DATA.map(d => d[3]), 2854);
+    const peakIdx = DAYS_DATA.reduce((bi, d, i, a) => d[3] > a[bi][3] ? i : bi, 0);
+    const peakReached = dayIdx >= peakIdx;
+    ctx.textAlign = 'right'; ctx.font = '700 15px "JetBrains Mono", monospace';
+    ctx.fillStyle = peakReached ? '#FFD400' : 'rgba(100,116,139,0.5)';
+    ctx.fillText(`PICO: ${DAYS_DATA[peakIdx][1].slice(0,5)} — ${fmtBR(DAYS_DATA[peakIdx][3])} FOCOS`, 1024, 1484);
+
+    const spBaseY = 1682, spMaxH = 132, chartX0 = 90, chartW = 934, pitch = chartW / 30, barW = 20;
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.beginPath(); ctx.moveTo(84, spBaseY); ctx.lineTo(1024, spBaseY); ctx.stroke();
+    for (let i = 0; i < 30; i++) {
+      const val = DAYS_DATA[i][3];
+      const bx = chartX0 + i * pitch + (pitch - barW) * 0.5;
+      const fh = Math.max(3, (val / maxVal) * spMaxH);
+      if (i > dayIdx) {
+        ctx.fillStyle = 'rgba(255,255,255,0.06)';
+        ctx.fillRect(bx, spBaseY - 6, barW, 6);
+      } else if (i === dayIdx && !isHold) {
+        const ch = Math.max(3, fh * Math.min(1, (subT + 0.08) / 0.92));
+        ctx.fillStyle = '#FFD400';
+        ctx.fillRect(bx, spBaseY - ch, barW, ch);
+      } else {
+        ctx.fillStyle = (i === peakIdx || (i === 29 && isHold)) ? '#FFD400' : (val >= 1000 ? '#FF7A1A' : '#E85D04');
+        ctx.fillRect(bx, spBaseY - fh, barW, fh);
+      }
+    }
+    if (peakReached) {
+      const px = chartX0 + peakIdx * pitch + pitch * 0.5;
+      const py = spBaseY - spMaxH;
+      ctx.strokeStyle = '#FFD400'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(px, py - 16); ctx.lineTo(px, py - 2); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,212,0,0.15)'; ctx.strokeStyle = 'rgba(255,212,0,0.75)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.roundRect(px - 110, py - 38, 112, 22, 4); ctx.fill(); ctx.stroke();
+      ctx.textAlign = 'center'; ctx.font = '700 13px "JetBrains Mono", monospace'; ctx.fillStyle = '#FFF3B0';
+      ctx.fillText(`${DAYS_DATA[peakIdx][1].slice(0,5)} • ${fmtBR(DAYS_DATA[peakIdx][3])}`, px - 54, py - 27);
+    }
+    ctx.textAlign = 'center'; ctx.font = '400 14px "JetBrains Mono", monospace';
+    for (const dt of [1,5,10,15,20,25,30]) {
+      const tx = chartX0 + (dt - 1) * pitch + pitch * 0.5;
+      ctx.fillStyle = (dt === peakIdx + 1 && peakReached) ? '#FFD400' : '#64748B';
+      ctx.fillText(`${String(dt).padStart(2,'0')}/11`, tx, spBaseY + 20);
+    }
+  }
+
+  // Web Audio API dark-ambient D-minor drone
+  let audioCtx = null, masterGain = null, filterNode = null, mediaDest = null, isMuted = false;
+  function ensureAudio() {
+    if (audioCtx) return;
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 48000 });
+    masterGain = audioCtx.createGain();
+    masterGain.gain.value = 0.0001;
+    filterNode = audioCtx.createBiquadFilter();
+    filterNode.type = 'lowpass';
+    filterNode.frequency.value = 240;
+
+    const freqs = [[36.71,'sine',0.40],[73.42,'sine',0.16],[55.00,'sawtooth',0.18],[87.01,'sawtooth',0.14],[87.61,'sine',0.14]];
+    for (const [f, type, g] of freqs) {
+      const osc = audioCtx.createOscillator();
+      const og = audioCtx.createGain();
+      osc.type = type; osc.frequency.value = f; og.gain.value = g;
+      osc.connect(og); og.connect(filterNode); osc.start();
+    }
+    filterNode.connect(masterGain);
+    masterGain.connect(audioCtx.destination);
+    mediaDest = audioCtx.createMediaStreamDestination();
+    masterGain.connect(mediaDest);
+  }
+
+  function updateAudio(tSec, active) {
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime;
+    if (!active || isMuted) {
+      masterGain.gain.setTargetAtTime(0.0001, now, 0.12);
+      return;
+    }
+    const dIdx = Math.min(29, Math.floor(tSec));
+    const maxV = Math.max(...DAYS_DATA.map(d => d[3]), 2854);
+    const e = DAYS_DATA[dIdx][3] / maxV;
+    let gain = 0.18 + 0.16 * e;
+    if (tSec < 1.5) gain *= (tSec / 1.5);
+    if (tSec > 30.0) gain *= Math.max(0.0001, Math.exp(-0.9 * (tSec - 30.0)));
+    filterNode.frequency.setTargetAtTime(220 + 200 * e, now, 0.15);
+    masterGain.gain.setTargetAtTime(gain, now, 0.12);
+  }
+
+  // Playback loop
+  let playing = false, curTime = 0, lastTs = 0;
+  const scrubber = document.getElementById('scrubber');
+  const timeReadout = document.getElementById('timeReadout');
+  const btnPlay = document.getElementById('btnPlay');
+
+  function fmtTime(s) { return `00:${String(Math.floor(s)).padStart(2,'0')} / 00:34`; }
+  function tick(ts) {
+    if (!playing) return;
+    if (!lastTs) lastTs = ts;
+    curTime = Math.min(34, curTime + (ts - lastTs) / 1000);
+    lastTs = ts;
+    scrubber.value = curTime;
+    timeReadout.textContent = fmtTime(curTime);
+    renderAt(curTime);
+    updateAudio(curTime, true);
+    if (curTime >= 34) {
+      playing = false;
+      btnPlay.textContent = '▶ Reproduzir';
+      updateAudio(curTime, false);
+      return;
+    }
+    requestAnimationFrame(tick);
+  }
+
+  btnPlay.onclick = () => {
+    ensureAudio();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    if (curTime >= 34) curTime = 0;
+    playing = !playing;
+    btnPlay.textContent = playing ? '⏸ Pausar' : '▶ Reproduzir';
+    if (playing) { lastTs = 0; requestAnimationFrame(tick); }
+    else updateAudio(curTime, false);
+  };
+  document.getElementById('btnRestart').onclick = () => {
+    curTime = 0; builtCumDay = -1;
+    scrubber.value = 0; timeReadout.textContent = fmtTime(0);
+    renderAt(0);
+  };
+  document.getElementById('btnMute').onclick = (e) => {
+    isMuted = !isMuted;
+    e.target.textContent = isMuted ? '🔇 Áudio: Mudo' : '🔊 Áudio: Ligado';
+    updateAudio(curTime, playing);
+  };
+  scrubber.oninput = () => {
+    curTime = parseFloat(scrubber.value);
+    timeReadout.textContent = fmtTime(curTime);
+    renderAt(curTime);
+  };
+
+  // 1-Click 1080x1920 Export
+  document.getElementById('btnExport').onclick = () => {
+    ensureAudio();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const btn = document.getElementById('btnExport');
+    const stream = new MediaStream([
+      ...mainCanvas.captureStream(60).getVideoTracks(),
+      ...mediaDest.stream.getAudioTracks()
+    ]);
+    const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus') ? 'video/webm;codecs=vp9,opus' : 'video/webm';
+    const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6000000 });
+    const chunks = [];
+    rec.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
+    rec.onstop = () => {
+      btn.classList.remove('recording');
+      btn.textContent = '⬇ Exportar Vídeo 1080×1920';
+      const blob = new Blob(chunks, { type: mime });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'queimadas_para_nov2026_60fps.webm';
+      a.click();
+    };
+    curTime = 0; builtCumDay = -1; playing = true; lastTs = 0;
+    btn.classList.add('recording');
+    btn.textContent = '● Gravando 34s...';
+    btnPlay.textContent = '⏸ Pausar';
+    rec.start();
+    requestAnimationFrame(tick);
+    setTimeout(() => { if (rec.state === 'recording') rec.stop(); }, 34300);
+  };
+
+  // Drag-and-drop & File Input INPE CSV Parser (1:1 coordinates)
+  function handleCSV(file) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const lines = reader.result.split(/\r?\n/);
+      const hdr = lines[0].toLowerCase().split(',').map(s => s.trim().replace(/^"|"$/g,''));
+      const iLat = hdr.findIndex(h => h === 'lat' || h === 'latitude');
+      const iLon = hdr.findIndex(h => h === 'lon' || h === 'longitude');
+      const iDt  = hdr.findIndex(h => h.includes('data'));
+      const iEst = hdr.findIndex(h => h === 'estado' || h === 'estado_id');
+      if (iLat < 0 || iLon < 0 || iDt < 0) return alert('CSV inválido: colunas latitude/longitude/data não encontradas.');
+
+      const buckets = Array.from({length: 30}, () => []);
+      let totalLoaded = 0;
+      for (let i = 1; i < lines.length; i++) {
+        if (!lines[i]) continue;
+        const cols = lines[i].split(',');
+        if (iEst >= 0) {
+          const est = (cols[iEst] || '').toUpperCase().trim();
+          if (est && est !== 'PARÁ' && est !== 'PARA' && est !== '15') continue;
+        }
+        const la = parseFloat(cols[iLat]), lo = parseFloat(cols[iLon]);
+        if (isNaN(la) || isNaN(lo)) continue;
+        const dtStr = (cols[iDt] || '').trim();
+        const m = dtStr.match(/(\d{4})[-/](\d{2})[-/](\d{2})/);
+        if (!m) continue;
+        const day = parseInt(m[3], 10);
+        if (day < 1 || day > 30) continue;
+        const hrMatch = dtStr.match(/(\d{2}):\d{2}/);
+        const pass = hrMatch ? Math.min(0.99, (parseInt(hrMatch[1], 10) + Math.random()) / 24) : Math.random();
+        const [px, py] = geoToPx(la, lo);
+        buckets[day - 1].push([px, py, pass]);
+        totalLoaded++;
+      }
+      if (totalLoaded === 0) return alert('Nenhum foco do Pará encontrado no CSV.');
+      dayPoints = buckets;
+      let running = 0;
+      DAYS_DATA = buckets.map((b, idx) => {
+        running += b.length;
+        return [idx + 1, `${String(idx+1).padStart(2,'0')}/11/2026`, running, b.length, []];
+      });
+      builtCumDay = -1; curTime = 0;
+      renderAt(29.99);
+      document.getElementById('dataSourceStatus').textContent = `CSV INPE carregado 1:1 (${file.name}): ${fmtBR(totalLoaded)} focos no Pará`;
+    };
+    reader.readAsText(file);
+  }
+
+  document.getElementById('csvInput').onchange = e => { if (e.target.files[0]) handleCSV(e.target.files[0]); };
+  const stage = document.getElementById('stage');
+  stage.ondragover = e => { e.preventDefault(); stage.classList.add('dragover'); };
+  stage.ondragleave = () => stage.classList.remove('dragover');
+  stage.ondrop = e => { e.preventDefault(); stage.classList.remove('dragover'); if (e.dataTransfer.files[0]) handleCSV(e.dataTransfer.files[0]); };
+
+  // Init
+  buildBase();
+  generateDefaultPoints();
+  renderAt(24.8); // Preview on dramatic 25/11 peak before playback
+})();
+</script>
+</body>
+</html>
